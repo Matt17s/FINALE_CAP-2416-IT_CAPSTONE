@@ -46,6 +46,15 @@ function TutorQuery() {
   // Add state for network structure
   const [networkStructure, setNetworkStructure] = useState([]);
 
+  const selectedStudentName = useMemo(() => {
+    return students.find((s) => s.id === selectedStudent)?.name || "Select a student";
+  }, [students, selectedStudent]);
+
+  const selectedDomainName = useMemo(() => {
+    const domain = contentDomains.find((d) => d.id === parseInt(selectedDomain));
+    return domain?.name || "Select a domain";
+  }, [contentDomains, selectedDomain]);
+
   // Load BIF files on mount
   useEffect(() => {
     async function fetchBifList() {
@@ -372,6 +381,63 @@ function TutorQuery() {
     return (val * 100).toFixed(2) + "%";
   }
 
+  const formatCompetencyLabel = (node) => {
+    if (!node) return "";
+    const keyMap = getCompetencyKeyMap();
+    if (keyMap[node]) return keyMap[node];
+    const cleaned = node.replace(/_/g, " ");
+    return cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
+  };
+
+  const getMasteryPercent = (value) => {
+    if (typeof value === "number") {
+      return Math.max(0, Math.min(100, value));
+    }
+    if (typeof value === "string") {
+      const numeric = parseFloat(value);
+      return isNaN(numeric) ? 0 : Math.max(0, Math.min(100, numeric));
+    }
+    return 0;
+  };
+
+  const renderMasteryCell = (value, isLocked) => {
+    const percent = getMasteryPercent(value);
+    return (
+      <div className="mastery-cell">
+        <div className="mastery-bar" aria-label={`Estimated mastery ${value || 0}%`}>
+          <div className="mastery-bar__fill" style={{ width: `${percent}%` }} />
+        </div>
+        <div className="mastery-meta">
+          <span className="mastery-value">{value || "-"}</span>
+          {isLocked && <span className="lock-indicator">Auto</span>}
+        </div>
+      </div>
+    );
+  };
+
+  const renderMetricPill = (value, label) => (
+    <span className="metric-pill">
+      <span className="metric-pill__value">{value !== "" ? value : "-"}</span>
+      <span className="metric-pill__label">{label}</span>
+    </span>
+  );
+
+  const renderActualMastery = (value) => {
+    const normalized = value ? value.replace(/[✔✘]/g, "").trim() : "Pending";
+    const status = value?.includes("✔")
+      ? "pass"
+      : value?.includes("✘")
+      ? "fail"
+      : "pending";
+    return (
+      <span className={`status-chip status-${status}`}>
+        {status === "pending" ? "Pending" : normalized || "Pending"}
+      </span>
+    );
+  };
+
+  const showEmptyState = !selectedStudent || !selectedDomain || competencyTable.length === 0;
+
   // Reset the table and clear backend data
   const handleResetTable = () => {
     if (!selectedStudent || !selectedDomain) return;
@@ -432,32 +498,80 @@ function TutorQuery() {
         </button>
       </div>
 
-      <table className="competency-table" style={{ marginTop: "1rem" }}>
-        <thead>
-          <tr>
-            <th>Competency/Node</th>
-            <th>Estimated Mastery</th>
-            <th>Raw Score</th>
-            <th>Percentage</th>
-            <th>Actual Mastery</th>
-          </tr>
-        </thead>
-        <tbody>
-          {competencyTable.map((row, idx) => (
-            <tr key={idx}>
-              <td style={{ paddingLeft: `${row.indent * 2}em` }}>
-                {row.node}
-              </td>
-              <td>{row.estimatedMastery || "-"}</td>
-              <td>{row.rawScore !== "" ? row.rawScore : "-"}</td>
-              <td>{row.percentage || "-"}</td>
-              <td>
-                {row.actualMastery === null ? "" : row.actualMastery}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      <div className="progress-table-card">
+        <div className="progress-table-card__header">
+          <div className="progress-summary">
+            <p className="progress-summary__label">Active student</p>
+            <strong>{selectedStudentName}</strong>
+            <span className="progress-summary__domain">Domain focus: {selectedDomainName}</span>
+          </div>
+          <div className="progress-legend">
+            <div className="legend-item">
+              <span className="legend-dot legend-dot--pass" />
+              Pass
+            </div>
+            <div className="legend-item">
+              <span className="legend-dot legend-dot--fail" />
+              Needs work
+            </div>
+            <div className="legend-item">
+              <span className="legend-dot legend-dot--pending" />
+              Pending evidence
+            </div>
+            <div className="legend-item">
+              <span className="lock-indicator lock-indicator--inline">Auto</span>
+              Auto-locked mastery
+            </div>
+          </div>
+        </div>
+        <p className="progress-table-card__hint">
+          Nodes indent according to prerequisite depth—review the higher-level competencies first.
+        </p>
+
+        {showEmptyState ? (
+          <div className="empty-progress-state">
+            <p>Select a student and a domain to see their competency pathway.</p>
+            <ul>
+              <li>Pick a learner from the dropdown above.</li>
+              <li>Choose a content domain to load its prerequisite chain.</li>
+              <li>Run an automatic or manual query to populate mastery evidence.</li>
+            </ul>
+          </div>
+        ) : (
+          <div className="progress-table-wrapper">
+            <table className="progress-table">
+              <thead>
+                <tr>
+                  <th>Competency / Node</th>
+                  <th>Estimated Mastery</th>
+                  <th>Raw Score</th>
+                  <th>Percentage</th>
+                  <th>Actual Mastery</th>
+                </tr>
+              </thead>
+              <tbody>
+                {competencyTable.map((row, idx) => (
+                  <tr key={idx} className="progress-row">
+                    <td>
+                      <div
+                        className="competency-cell"
+                        style={{ '--indent-level': row.indent || 0 }}
+                      >
+                        <span className="competency-cell__title">{formatCompetencyLabel(row.node)}</span>
+                        <span className="competency-cell__code">{row.node.replace(/_/g, ' ')}</span>
+                      </div>
+                    </td>
+                    <td>{renderMasteryCell(row.estimatedMastery, lockedMastery[row.node])}</td>
+                    <td>{renderMetricPill(row.rawScore !== "" ? row.rawScore : "-", "Raw")}</td>
+                    <td>{renderMetricPill(row.percentage || "-", "Rate")}</td>
+                    <td>{renderActualMastery(row.actualMastery)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
 
       {/* Automatic Query Section */}
       <h3 style={{ marginTop: "2rem" }}>Automatic Query</h3>
